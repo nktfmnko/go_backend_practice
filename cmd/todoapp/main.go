@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/signal"
 	sso_grpc "practice/internal/clients/sso/grpc"
+	agent2 "practice/internal/core/agent"
+	"practice/internal/core/agent/client"
 	core_logger "practice/internal/core/logger"
 	core_redis2 "practice/internal/core/repository/cache/redis"
 	"practice/internal/core/repository/postgres/pool/pgx"
@@ -16,6 +18,9 @@ import (
 	core_http_middleware "practice/internal/core/transport/http/middleware"
 	core_http_server "practice/internal/core/transport/http/server"
 	core_transport "practice/internal/core/transport/limiter"
+	"practice/internal/features/assistant/service"
+	"practice/internal/features/assistant/tools"
+	assistant_transport_http "practice/internal/features/assistant/transport/http"
 	statistics_postgres_repository "practice/internal/features/statistics/repository/postgres"
 	statistics_service "practice/internal/features/statistics/service"
 	statistics_cache_service "practice/internal/features/statistics/service/cache"
@@ -114,6 +119,16 @@ func main() {
 	statisticsCacheService := statistics_cache_service.NewStatisticsCacheService(statisticsService, redisCache, statisticsCacheTTL)
 	statisticsTransportHTTP := statistics_transport_http.NewStatisticsHTTPHandler(statisticsCacheService)
 
+	logger.Debug("init feature", zap.String("feature", "assistant"))
+
+	clientModel := client.New(ctx)
+	agent := agent2.New(clientModel, "nvidia/nemotron-3-ultra-550b-a55b:free", 5)
+	if err := agent.RegisterTool(tools.UsersTools(usersService)...); err != nil {
+		logger.Debug("failed to register tools", zap.String("feature", "assistant"))
+	}
+	assistantService := service.NewChatService(agent, nil, "")
+	assistantTransportHTTP := assistant_transport_http.NewAssistantHTTPHandler(assistantService)
+
 	logger.Debug("init HTTP Server")
 	limiter := core_transport.NewIPLimiter(5, 10)
 	httpServer := core_http_server.NewHTTPServer(
@@ -123,6 +138,7 @@ func main() {
 		core_http_middleware.Logger(logger),
 		core_http_middleware.Panic(),
 		core_http_middleware.RateLimit(limiter),
+		core_http_middleware.Auth(secretKey, appID),
 		core_http_middleware.Trace(),
 		core_http_middleware.Metrics(),
 	)
@@ -130,6 +146,7 @@ func main() {
 	apiVersionRouter.RegisterRoutes(usersTransportHTTP.Routes()...)
 	apiVersionRouter.RegisterRoutes(tasksTransportHTTP.Routes()...)
 	apiVersionRouter.RegisterRoutes(statisticsTransportHTTP.Routes()...)
+	apiVersionRouter.RegisterRoutes(assistantTransportHTTP.Routes()...)
 
 	httpServer.RegisterAPIRoutes(apiVersionRouter)
 
