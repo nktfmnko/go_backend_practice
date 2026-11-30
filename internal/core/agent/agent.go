@@ -51,12 +51,13 @@ func (a *Agent) RegisterTool(tools ...domain.Tool) error {
 	return nil
 }
 
-func (a *Agent) streamCompletion(ctx context.Context, messages []components.ChatMessages, onEvent func(event domain.StreamEvent) error) (string, []toolCall, error) {
+func (a *Agent) streamCompletion(ctx context.Context, messages []components.ChatMessages, sessionID string, onEvent func(event domain.StreamEvent) error) (string, []toolCall, error) {
 	req := components.ChatRequest{
 		Model:       new(a.model),
 		Stream:      new(true),
 		Tools:       a.tools,
 		Messages:    messages,
+		SessionID:   new(sessionID),
 		Temperature: optionalnullable.From(new(0.3)),
 	}
 
@@ -117,7 +118,7 @@ func (a *Agent) streamCompletion(ctx context.Context, messages []components.Chat
 	return assistantText.String(), collectSortedCalls(callsMap), nil
 }
 
-func (a *Agent) processToolCalls(ctx context.Context, step int, calls []toolCall, onEvent func(event domain.StreamEvent) error) ([]components.ChatToolCall, []components.ChatMessages, error) {
+func (a *Agent) processToolCalls(ctx context.Context, calls []toolCall, onEvent func(event domain.StreamEvent) error) ([]components.ChatToolCall, []components.ChatMessages, error) {
 	assistantToolCalls := make([]components.ChatToolCall, 0, len(calls))
 	toolResultMessages := make([]components.ChatMessages, 0, len(calls))
 
@@ -131,7 +132,7 @@ func (a *Agent) processToolCalls(ctx context.Context, step int, calls []toolCall
 			},
 		})
 
-		output, err := a.executeTool(ctx, step, c, onEvent)
+		output, err := a.executeTool(ctx, c, onEvent)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -141,7 +142,7 @@ func (a *Agent) processToolCalls(ctx context.Context, step int, calls []toolCall
 	return assistantToolCalls, toolResultMessages, nil
 }
 
-func (a *Agent) executeTool(ctx context.Context, step int, call toolCall, onEvent func(event domain.StreamEvent) error) (string, error) {
+func (a *Agent) executeTool(ctx context.Context, call toolCall, onEvent func(event domain.StreamEvent) error) (string, error) {
 	if err := onEvent(domain.StreamEvent{
 		Type: domain.EventToolStart,
 		Tool: call.name,
@@ -191,13 +192,13 @@ func collectSortedCalls(callsMap map[int64]*toolCallBuilder) []toolCall {
 	return calls
 }
 
-func (a *Agent) Run(ctx context.Context, messages []components.ChatMessages, onEvent func(event domain.StreamEvent) error) ([]components.ChatMessages, error) {
+func (a *Agent) Run(ctx context.Context, messages []components.ChatMessages, sessionID string, onEvent func(event domain.StreamEvent) error) ([]components.ChatMessages, error) {
 	if onEvent == nil {
 		onEvent = func(domain.StreamEvent) error { return nil }
 	}
 
 	for step := 1; step <= a.maxSteps; step++ {
-		text, calls, err := a.streamCompletion(ctx, messages, onEvent)
+		text, calls, err := a.streamCompletion(ctx, messages, sessionID, onEvent)
 		if err != nil {
 			return messages, fmt.Errorf("step %d: %w", step, err)
 		}
@@ -210,7 +211,7 @@ func (a *Agent) Run(ctx context.Context, messages []components.ChatMessages, onE
 			return messages, nil
 		}
 
-		assistantCalls, toolResults, err := a.processToolCalls(ctx, step, calls, onEvent)
+		assistantCalls, toolResults, err := a.processToolCalls(ctx, calls, onEvent)
 		if err != nil {
 			return messages, fmt.Errorf("step %d: %w", step, err)
 		}
