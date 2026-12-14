@@ -1,6 +1,7 @@
 package core_transport_grpc
 
 import (
+	"context"
 	"errors"
 	core_error "practice/internal/core/errors"
 
@@ -27,7 +28,8 @@ func ErrorResponse(err error, msg string) error {
 	case errors.Is(err, core_error.ErrPermissionDenied),
 		errors.Is(err, core_error.ErrWrongApp):
 		statusCode = codes.PermissionDenied
-
+	case errors.Is(err, context.Canceled):
+		statusCode = codes.Canceled
 	default:
 		statusCode = codes.Internal
 	}

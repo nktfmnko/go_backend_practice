@@ -27,3 +27,7 @@ func (w *ResponseWriter) GetStatusCode() int {
 	}
 	return w.statusCode
 }
+
+func (w *ResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}

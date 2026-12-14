@@ -110,6 +110,7 @@ func Auth(secret string, appID int) Middleware {
 			tokenStr := strings.TrimPrefix(header, "Bearer ")
 			if tokenStr == header || tokenStr == "" {
 				responseHandler.ErrorResponse(core_error.ErrMissingBearerToken, "missing bearer token")
+				return
 			}
 
 			claims, err := core_auth.ParseToken(tokenStr, secret, appID)
